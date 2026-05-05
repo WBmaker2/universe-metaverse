@@ -33,8 +33,10 @@ export type ClassroomSession = {
   title: string;
   teacherName: string;
   status: SessionStatus;
+  chatOpen: boolean;
   createdAt: string;
   expiresAt: string;
+  endedAt: string | null;
 };
 
 export type Participant = {

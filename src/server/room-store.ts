@@ -7,6 +7,7 @@ import type {
   Participant,
   PlanetId,
   RoomState,
+  SessionStatus,
 } from "@/lib/types";
 
 type RoomRecord = {
@@ -117,6 +118,18 @@ function mergeRoomMessages(existing: ChatMessage[], incoming: ChatMessage[]) {
 }
 
 function pruneRoom(room: RoomRecord) {
+  if (
+    room.session.status === "active" &&
+    Date.parse(room.session.expiresAt) <= Date.now()
+  ) {
+    room.session = {
+      ...room.session,
+      status: "ended",
+      chatOpen: false,
+      endedAt: room.session.endedAt ?? isoNow(),
+    };
+  }
+
   const cutoff = Date.now() - STALE_PARTICIPANT_MS;
 
   for (const [participantId, participant] of room.participants.entries()) {
@@ -150,11 +163,16 @@ export function recoverRoomState(snapshot: unknown, expectedCodeInput?: string) 
         ? snapshot.session.teacherName.trim().slice(0, 18)
         : "선생님",
     status: snapshot.session.status === "ended" ? "ended" : "active",
+    chatOpen: snapshot.session.chatOpen !== false,
     createdAt: safeIsoDate(snapshot.session.createdAt),
     expiresAt: safeIsoDate(
       snapshot.session.expiresAt,
       addHours(new Date(), SESSION_HOURS).toISOString(),
     ),
+    endedAt:
+      typeof snapshot.session.endedAt === "string" && snapshot.session.endedAt.trim()
+        ? safeIsoDate(snapshot.session.endedAt)
+        : null,
   };
 
   const room =
@@ -247,8 +265,10 @@ export function createSession(input: { teacherName?: string; title?: string }) {
     title: input.title?.trim() || "우주 음악 감상 수업",
     teacherName: input.teacherName?.trim() || "선생님",
     status: "active",
+    chatOpen: true,
     createdAt: now.toISOString(),
     expiresAt: addHours(now, SESSION_HOURS).toISOString(),
+    endedAt: null,
   };
 
   store.rooms.set(code, {
@@ -289,7 +309,11 @@ export function getRoomState(codeInput: string): RoomState | null {
 export function joinRoom(codeInput: string, name: string, avatarId: unknown = DEFAULT_AVATAR_ID) {
   const room = getRoom(codeInput);
 
-  if (!room || room.session.status !== "active") {
+  if (
+    !room ||
+    room.session.status !== "active" ||
+    Date.parse(room.session.expiresAt) <= Date.now()
+  ) {
     return null;
   }
 
@@ -379,6 +403,20 @@ export function addChatMessage(codeInput: string, participantId: string, body: s
     };
   }
 
+  if (room.session.status !== "active") {
+    return {
+      ok: false as const,
+      reason: "종료된 세션에서는 채팅을 보낼 수 없습니다.",
+    };
+  }
+
+  if (!room.session.chatOpen) {
+    return {
+      ok: false as const,
+      reason: "지금은 교사가 채팅을 잠가두었습니다.",
+    };
+  }
+
   const moderation = moderateChatMessage(body);
 
   if (!moderation.allowed) {
@@ -406,4 +444,57 @@ export function addChatMessage(codeInput: string, participantId: string, body: s
     ok: true as const,
     message,
   };
+}
+
+export function updateRoomSession(
+  codeInput: string,
+  input: { status?: SessionStatus; chatOpen?: boolean },
+) {
+  const room = getRoom(codeInput);
+
+  if (!room) {
+    return null;
+  }
+
+  const nextStatus = input.status ?? room.session.status;
+  const now = new Date();
+  const nextSession: ClassroomSession = {
+    ...room.session,
+    status: nextStatus,
+    chatOpen:
+      nextStatus === "ended"
+        ? false
+        : typeof input.chatOpen === "boolean"
+          ? input.chatOpen
+          : room.session.chatOpen,
+    expiresAt:
+      room.session.status === "ended" && nextStatus === "active"
+        ? addHours(now, SESSION_HOURS).toISOString()
+        : room.session.expiresAt,
+    endedAt:
+      nextStatus === "ended"
+        ? room.session.endedAt ?? now.toISOString()
+        : room.session.status === "ended"
+          ? null
+          : room.session.endedAt,
+  };
+
+  room.session = nextSession;
+  return nextSession;
+}
+
+export function removeParticipantFromRoom(codeInput: string, participantId: string) {
+  const room = getRoom(codeInput);
+
+  if (!room) {
+    return null;
+  }
+
+  const participant = room.participants.get(participantId);
+  if (!participant) {
+    return null;
+  }
+
+  room.participants.delete(participantId);
+  return participant;
 }

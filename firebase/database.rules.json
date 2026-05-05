@@ -2,20 +2,20 @@
   "rules": {
     "rooms": {
       "$code": {
-        ".read": "auth != null && data.child('session/status').val() === 'active'",
+        ".read": "auth != null && (data.child('session/status').val() === 'active' || data.child('participants').child(auth.uid).exists() || data.child('session/teacherUid').val() === auth.uid)",
         "session": {
           ".write": "auth != null && auth.token.firebase.sign_in_provider === 'google.com' && newData.child('teacherUid').val() === auth.uid && (!data.exists() || data.child('teacherUid').val() === auth.uid)",
-          ".validate": "newData.hasChildren(['id', 'code', 'title', 'teacherName', 'teacherUid', 'status', 'createdAt', 'expiresAt']) && newData.child('code').val() === $code && (newData.child('status').val() === 'active' || newData.child('status').val() === 'ended')"
+          ".validate": "newData.hasChildren(['id', 'code', 'title', 'teacherName', 'teacherUid', 'status', 'chatOpen', 'createdAt', 'expiresAt', 'endedAt']) && newData.child('code').val() === $code && (newData.child('status').val() === 'active' || newData.child('status').val() === 'ended') && newData.child('chatOpen').isBoolean()"
         },
         "participants": {
           "$uid": {
-            ".write": "auth != null && auth.uid === $uid && root.child('rooms').child($code).child('session').child('status').val() === 'active'",
+            ".write": "auth != null && ((auth.uid === $uid && newData.exists() && root.child('rooms').child($code).child('session').child('status').val() === 'active') || (auth.token.firebase.sign_in_provider === 'google.com' && root.child('rooms').child($code).child('session').child('teacherUid').val() === auth.uid))",
             ".validate": "newData.hasChildren(['id', 'sessionCode', 'displayName', 'avatarId', 'color', 'x', 'y', 'joinedAt', 'lastSeenAt']) && newData.child('id').val() === $uid && newData.child('sessionCode').val() === $code && newData.child('displayName').isString() && newData.child('displayName').val().length <= 16 && newData.child('x').isNumber() && newData.child('y').isNumber()"
           }
         },
         "messages": {
           "$messageId": {
-            ".write": "auth != null && newData.child('participantId').val() === auth.uid && root.child('rooms').child($code).child('participants').child(auth.uid).exists()",
+            ".write": "auth != null && newData.child('participantId').val() === auth.uid && root.child('rooms').child($code).child('participants').child(auth.uid).exists() && root.child('rooms').child($code).child('session').child('status').val() === 'active' && root.child('rooms').child($code).child('session').child('chatOpen').val() === true",
             ".validate": "newData.hasChildren(['id', 'sessionCode', 'participantId', 'displayName', 'body', 'createdAt', 'moderationStatus']) && newData.child('id').val() === $messageId && newData.child('sessionCode').val() === $code && newData.child('body').isString() && newData.child('body').val().length > 0 && newData.child('body').val().length <= 180 && newData.child('moderationStatus').val() === 'allowed'"
           }
         }

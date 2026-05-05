@@ -12,6 +12,7 @@ type MoveSnapshot = {
 };
 
 type UniverseCanvasProps = {
+  interactive?: boolean;
   self: Participant;
   peers: Participant[];
   messages: ChatMessage[];
@@ -38,6 +39,7 @@ type JoystickKnob = {
 };
 
 export function UniverseCanvas({
+  interactive = true,
   self,
   peers,
   messages,
@@ -49,6 +51,7 @@ export function UniverseCanvas({
   const callbacksRef = useRef({ onMove, onPlanetFocus, onPlanetClick });
   const participantsRef = useRef({ self, peers });
   const messagesRef = useRef(messages);
+  const interactiveRef = useRef(interactive);
   const sceneRef = useRef<SceneBridge | null>(null);
   const joystickRef = useRef<HTMLDivElement | null>(null);
   const joystickPointerIdRef = useRef<number | null>(null);
@@ -68,6 +71,10 @@ export function UniverseCanvas({
     messagesRef.current = messages;
     sceneRef.current?.syncMessages(messages);
   }, [messages]);
+
+  useEffect(() => {
+    interactiveRef.current = interactive;
+  }, [interactive]);
 
   useEffect(() => {
     let destroyed = false;
@@ -150,6 +157,10 @@ export function UniverseCanvas({
             | undefined;
 
           this.input.on("pointerdown", (pointer: Phaser.Input.Pointer) => {
+            if (!interactiveRef.current) {
+              return;
+            }
+
             const worldPoint = pointer.positionToCamera(this.cameras.main) as Phaser.Math.Vector2;
             const clickedPlanet = PLANETS.find(
               (planet) =>
@@ -174,19 +185,23 @@ export function UniverseCanvas({
           const speed = 270;
           const velocity = new Phaser.Math.Vector2(0, 0);
           const joystick = joystickVectorRef.current;
+          const interactiveNow = interactiveRef.current;
           const usingKeyboard =
-            this.cursors?.left.isDown ||
-            this.cursors?.right.isDown ||
-            this.cursors?.up.isDown ||
-            this.cursors?.down.isDown ||
-            this.keys?.A.isDown ||
-            this.keys?.D.isDown ||
-            this.keys?.W.isDown ||
-            this.keys?.S.isDown;
+            interactiveNow &&
+            (this.cursors?.left.isDown ||
+              this.cursors?.right.isDown ||
+              this.cursors?.up.isDown ||
+              this.cursors?.down.isDown ||
+              this.keys?.A.isDown ||
+              this.keys?.D.isDown ||
+              this.keys?.W.isDown ||
+              this.keys?.S.isDown);
           const usingJoystick =
-            !usingKeyboard && joystick.active && Math.hypot(joystick.x, joystick.y) > 0.08;
+            interactiveNow && !usingKeyboard && joystick.active && Math.hypot(joystick.x, joystick.y) > 0.08;
 
-          if (usingKeyboard) {
+          if (!interactiveNow) {
+            this.moveTarget = null;
+          } else if (usingKeyboard) {
             this.moveTarget = null;
             if (this.cursors?.left.isDown || this.keys?.A.isDown) velocity.x -= 1;
             if (this.cursors?.right.isDown || this.keys?.D.isDown) velocity.x += 1;
@@ -237,7 +252,7 @@ export function UniverseCanvas({
             callbacksRef.current.onPlanetFocus(activePlanet);
           }
 
-          if (this.time.now - this.lastSentAt > 140) {
+          if (interactiveNow && this.time.now - this.lastSentAt > 140) {
             this.lastSentAt = this.time.now;
             callbacksRef.current.onMove({
               x: this.localAvatar.x,
@@ -587,6 +602,10 @@ export function UniverseCanvas({
               .setDepth(5);
 
             const clickHandler = () => {
+              if (!interactiveRef.current) {
+                return;
+              }
+
               this.selectedPlanet = planet;
               callbacksRef.current.onPlanetClick(planet);
               callbacksRef.current.onPlanetFocus(planet);
@@ -711,48 +730,56 @@ export function UniverseCanvas({
     setJoystickKnob({ x, y, active: true });
   }, []);
 
+  useEffect(() => {
+    if (!interactive) {
+      resetJoystick();
+    }
+  }, [interactive, resetJoystick]);
+
   return (
     <div className="universe-canvas" ref={containerRef} aria-label="2D 우주 메타버스">
-      <div
-        aria-label="이동 조이스틱"
-        className={joystickKnob.active ? "virtual-joystick active" : "virtual-joystick"}
-        onPointerCancel={resetJoystick}
-        onPointerDown={(event) => {
-          event.preventDefault();
-          event.stopPropagation();
-          joystickPointerIdRef.current = event.pointerId;
-          event.currentTarget.setPointerCapture(event.pointerId);
-          updateJoystick(event);
-        }}
-        onPointerMove={(event) => {
-          if (joystickPointerIdRef.current !== event.pointerId) {
-            return;
-          }
-
-          event.preventDefault();
-          event.stopPropagation();
-          updateJoystick(event);
-        }}
-        onPointerUp={(event) => {
-          if (joystickPointerIdRef.current !== event.pointerId) {
-            return;
-          }
-
-          event.preventDefault();
-          event.stopPropagation();
-          resetJoystick();
-        }}
-        onLostPointerCapture={resetJoystick}
-        ref={joystickRef}
-        role="group"
-      >
-        <span
-          className="virtual-joystick-knob"
-          style={{
-            transform: `translate(calc(-50% + ${joystickKnob.x}px), calc(-50% + ${joystickKnob.y}px))`,
+      {interactive ? (
+        <div
+          aria-label="이동 조이스틱"
+          className={joystickKnob.active ? "virtual-joystick active" : "virtual-joystick"}
+          onPointerCancel={resetJoystick}
+          onPointerDown={(event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            joystickPointerIdRef.current = event.pointerId;
+            event.currentTarget.setPointerCapture(event.pointerId);
+            updateJoystick(event);
           }}
-        />
-      </div>
+          onPointerMove={(event) => {
+            if (joystickPointerIdRef.current !== event.pointerId) {
+              return;
+            }
+
+            event.preventDefault();
+            event.stopPropagation();
+            updateJoystick(event);
+          }}
+          onPointerUp={(event) => {
+            if (joystickPointerIdRef.current !== event.pointerId) {
+              return;
+            }
+
+            event.preventDefault();
+            event.stopPropagation();
+            resetJoystick();
+          }}
+          onLostPointerCapture={resetJoystick}
+          ref={joystickRef}
+          role="group"
+        >
+          <span
+            className="virtual-joystick-knob"
+            style={{
+              transform: `translate(calc(-50% + ${joystickKnob.x}px), calc(-50% + ${joystickKnob.y}px))`,
+            }}
+          />
+        </div>
+      ) : null}
     </div>
   );
 }

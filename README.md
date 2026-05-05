@@ -14,6 +14,7 @@ npm run dev
 ## 현재 구현 상태
 
 - 교사 세션 생성
+- 교사용 운영 대시보드 1차
 - 학생 세션코드/이름 입장
 - Phaser 기반 2D 우주 공간
 - 학생 입장 전 캐릭터 선택
@@ -21,12 +22,14 @@ npm run dev
 - 학생 이름표와 위치 표시
 - 세션 채팅
 - 기본 비속어 필터
-- Firebase Realtime Database 연결을 위한 클라이언트 설정과 보안 규칙 초안
+- Firebase Realtime Database 연결과 교사 제어용 보안 규칙
 
 ## 문서
 
 - [프로젝트 진행 기록](docs/PROJECT_PROGRESS.md)
 - [구현 계획](docs/IMPLEMENTATION_PLAN.md)
+- [교사용 운영 대시보드 1차 계획](docs/TEACHER_OPERATIONS_PHASE_PLAN.md)
+- [로드맵](docs/ROADMAP.md)
 - [캐릭터 아바타 계획](docs/CHARACTER_AVATAR_PLAN.md)
 - [에셋 출처](docs/ASSET_CREDITS.md)
 - [행성 이미지 출처](docs/PLANET_IMAGE_SOURCES.md)

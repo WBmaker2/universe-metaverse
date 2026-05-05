@@ -53,17 +53,20 @@ export function MetaverseClient({ code }: MetaverseClientProps) {
   const [error, setError] = useState("");
   const lastMoveSentRef = useRef(0);
   const isMountedRef = useRef(false);
-  const { status: audioStatus } = usePlanetAudio(focusedPlanet, audioEnabled);
+  const currentSession = roomState?.session ?? joinInfo?.session ?? null;
+  const sessionActive = currentSession?.status === "active";
+  const { status: audioStatus } = usePlanetAudio(sessionActive ? focusedPlanet : null, audioEnabled);
 
   const self = useMemo<Participant | null>(() => {
     if (!joinInfo) {
       return null;
     }
 
-    return (
-      roomState?.participants.find((participant) => participant.id === joinInfo.participant.id) ??
-      joinInfo.participant
-    );
+    if (!roomState) {
+      return joinInfo.participant;
+    }
+
+    return roomState.participants.find((participant) => participant.id === joinInfo.participant.id) ?? null;
   }, [joinInfo, roomState]);
 
   const peers = useMemo(() => {
@@ -77,6 +80,11 @@ export function MetaverseClient({ code }: MetaverseClientProps) {
   }, [joinInfo, roomState]);
 
   const participantCount = roomState?.participants.length ?? (self ? 1 : 0);
+  const chatOpen = currentSession?.chatOpen ?? true;
+  const chatDisabledMessage = !sessionActive
+    ? "수업 세션이 종료되어 채팅이 잠시 멈췄습니다."
+    : "교사가 채팅을 잠가두었습니다.";
+  const visibleMessages = chatOpen ? roomState?.messages ?? [] : [];
 
   const fetchState = useCallback(async () => {
     const response = await fetch(`/api/sessions?code=${encodeURIComponent(code)}`, {
@@ -156,7 +164,7 @@ export function MetaverseClient({ code }: MetaverseClientProps) {
 
   const handleMove = useCallback(
     (snapshot: MoveSnapshot) => {
-      if (!joinInfo) {
+      if (!joinInfo || !sessionActive) {
         return;
       }
 
@@ -205,7 +213,7 @@ export function MetaverseClient({ code }: MetaverseClientProps) {
         }).catch(() => undefined);
       }
     },
-    [code, firebaseReady, joinInfo],
+    [code, firebaseReady, joinInfo, sessionActive],
   );
 
   const handlePlanetFocus = useCallback((planet: PlanetTrack | null) => {
@@ -246,6 +254,14 @@ export function MetaverseClient({ code }: MetaverseClientProps) {
         throw new Error("참가자 정보를 찾을 수 없습니다.");
       }
 
+      if (!sessionActive) {
+        throw new Error("종료된 세션에서는 채팅을 보낼 수 없습니다.");
+      }
+
+      if (!chatOpen) {
+        throw new Error("지금은 교사가 채팅을 잠가두었습니다.");
+      }
+
       if (firebaseReady) {
         return sendFirebaseChatMessage({
           code,
@@ -277,8 +293,22 @@ export function MetaverseClient({ code }: MetaverseClientProps) {
 
       return data.message;
     },
-    [code, firebaseReady, joinInfo, roomState, self],
+    [chatOpen, code, firebaseReady, joinInfo, roomState, self, sessionActive],
   );
+
+  useEffect(() => {
+    if (!joinInfo || !roomState) {
+      return;
+    }
+
+    const isStillJoined = roomState.participants.some(
+      (participant) => participant.id === joinInfo.participant.id,
+    );
+
+    if (!isStillJoined) {
+      localStorage.removeItem(`universe:participant:${code}`);
+    }
+  }, [code, joinInfo, roomState]);
 
   if (joinInfoStatus === "checking") {
     return (
@@ -292,7 +322,7 @@ export function MetaverseClient({ code }: MetaverseClientProps) {
     );
   }
 
-  if (!joinInfo || !self) {
+  if (!joinInfo) {
     return (
       <main className="room-fallback">
         <div className="section-heading">
@@ -308,7 +338,24 @@ export function MetaverseClient({ code }: MetaverseClientProps) {
     );
   }
 
-  const activeTrack = focusedPlanet ? PLANET_BY_ID[focusedPlanet.id] : null;
+  if (roomState && !self) {
+    return (
+      <main className="room-fallback">
+        <div className="section-heading">
+          <p className="eyebrow">입장 종료</p>
+          <h1>교사가 이 학생 입장을 종료했습니다</h1>
+          <p>다시 참여하려면 세션코드를 확인한 뒤 새로 입장해주세요.</p>
+        </div>
+        <Link className="primary-action" href={`/join?code=${code}`}>
+          <LogOut size={20} aria-hidden="true" />
+          다시 입장하기
+        </Link>
+      </main>
+    );
+  }
+
+  const activeSelf = self ?? joinInfo.participant;
+  const activeTrack = sessionActive && focusedPlanet ? PLANET_BY_ID[focusedPlanet.id] : null;
 
   return (
     <main className="metaverse-shell">
@@ -325,11 +372,22 @@ export function MetaverseClient({ code }: MetaverseClientProps) {
         </div>
       </header>
 
+      {!sessionActive ? (
+        <div className="room-session-banner" role="status">
+          수업 세션이 종료되었습니다. 교사가 다시 열기 전까지 이동과 채팅이 멈춥니다.
+        </div>
+      ) : !chatOpen ? (
+        <div className="room-session-banner subtle" role="status">
+          교사가 학생 채팅을 잠가두었습니다. 감상은 계속할 수 있습니다.
+        </div>
+      ) : null}
+
       <section className="metaverse-stage" aria-label="우주 메타버스">
         <UniverseCanvas
-          self={self}
+          interactive={sessionActive}
+          self={activeSelf}
           peers={peers}
-          messages={roomState?.messages ?? []}
+          messages={visibleMessages}
           onMove={handleMove}
           onPlanetFocus={handlePlanetFocus}
           onPlanetClick={handlePlanetClick}
@@ -340,7 +398,13 @@ export function MetaverseClient({ code }: MetaverseClientProps) {
             <Headphones size={19} aria-hidden="true" />
             <h1>감상 상태</h1>
           </div>
-          {activeTrack ? (
+          {!sessionActive ? (
+            <>
+              <p className="eyebrow">수업 종료</p>
+              <strong>교사가 세션을 종료했습니다.</strong>
+              <p>다시 시작되면 이동과 채팅을 이어서 사용할 수 있습니다.</p>
+            </>
+          ) : activeTrack ? (
             <>
               <p className="eyebrow">{activeTrack.name}</p>
               <strong>{activeTrack.trackTitle}</strong>
@@ -357,6 +421,7 @@ export function MetaverseClient({ code }: MetaverseClientProps) {
           <button
             className={audioEnabled ? "audio-toggle enabled" : "audio-toggle"}
             type="button"
+            disabled={!sessionActive}
             onClick={() => setAudioEnabled((enabled) => !enabled)}
           >
             {audioEnabled ? (
@@ -368,7 +433,9 @@ export function MetaverseClient({ code }: MetaverseClientProps) {
           </button>
           <p className="audio-status">
             상태:{" "}
-            {audioStatus === "playing"
+            {!sessionActive
+              ? "세션 종료"
+              : audioStatus === "playing"
               ? "재생 중"
               : audioStatus === "blocked"
                 ? "브라우저가 재생을 막았습니다. 오디오 버튼을 다시 눌러주세요."
@@ -379,7 +446,9 @@ export function MetaverseClient({ code }: MetaverseClientProps) {
         </div>
 
         <ChatPanel
-          messages={roomState?.messages ?? []}
+          disabled={!sessionActive || !chatOpen}
+          disabledMessage={chatDisabledMessage}
+          messages={visibleMessages}
           onSend={handleSendChat}
           onSent={handleChatSent}
         />

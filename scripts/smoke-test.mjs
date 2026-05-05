@@ -4,38 +4,45 @@ import { mkdir } from "node:fs/promises";
 const baseUrl = process.env.SMOKE_BASE_URL ?? "http://localhost:3000";
 const errors = [];
 const browser = await chromium.launch({ headless: true });
-const page = await browser.newPage({ viewport: { width: 1440, height: 960 } });
+const teacherPage = await browser.newPage({ viewport: { width: 1440, height: 960 } });
+const studentPage = await browser.newPage({ viewport: { width: 1366, height: 900 } });
 await mkdir("artifacts", { recursive: true });
 
-page.on("pageerror", (error) => errors.push(error.message));
-page.on("console", (message) => {
-  if (message.type() === "error") {
-    errors.push(message.text());
-  }
-});
+for (const page of [teacherPage, studentPage]) {
+  page.on("pageerror", (error) => errors.push(error.message));
+  page.on("console", (message) => {
+    if (message.type() === "error") {
+      errors.push(message.text());
+    }
+  });
+}
 
-await page.goto(`${baseUrl}/teacher`, { waitUntil: "networkidle" });
-await page.getByLabel("교사 표시 이름").fill("김선생님");
-await page.getByLabel("수업 이름").fill("스모크 테스트");
-await page.getByRole("button", { name: /세션 생성/ }).click();
-await page.waitForSelector(".session-code");
+teacherPage.on("dialog", (dialog) => dialog.accept());
 
-const code = (await page.locator(".session-code").innerText()).trim();
+await teacherPage.goto(`${baseUrl}/teacher`, { waitUntil: "networkidle" });
+await teacherPage.getByLabel("교사 표시 이름").fill("김선생님");
+await teacherPage.getByLabel("수업 이름").fill("스모크 테스트");
+await teacherPage.getByRole("button", { name: /세션 생성/ }).click();
+await teacherPage.waitForSelector(".session-code");
+await teacherPage.waitForSelector(".teacher-ops");
 
-await page.goto(`${baseUrl}/join?code=${code}`, { waitUntil: "networkidle" });
-await page.getByLabel("이름").fill("민지");
-await page.getByRole("button", { name: "은빛 로봇" }).click();
-await page.getByRole("button", { name: /우주 입장/ }).click();
-await page.waitForURL(new RegExp(`/room/${code}`));
-await page.waitForSelector("canvas", { timeout: 8000 });
-await page.waitForTimeout(1200);
-await page.getByRole("button", { name: /오디오 켜기/ }).click();
-await page.waitForTimeout(300);
-const initialJoinInfo = await page.evaluate((sessionCode) => {
+const code = (await teacherPage.locator(".session-code").innerText()).trim();
+
+await studentPage.goto(`${baseUrl}/join?code=${code}`, { waitUntil: "networkidle" });
+await studentPage.getByLabel("이름").fill("민지");
+await studentPage.getByRole("button", { name: "은빛 로봇" }).click();
+await studentPage.getByRole("button", { name: /우주 입장/ }).click();
+await studentPage.waitForURL(new RegExp(`/room/${code}`));
+await studentPage.waitForSelector("canvas", { timeout: 8000 });
+await studentPage.waitForTimeout(1200);
+await studentPage.getByRole("button", { name: /오디오 켜기/ }).click();
+await studentPage.waitForTimeout(300);
+
+const initialJoinInfo = await studentPage.evaluate((sessionCode) => {
   const stored = localStorage.getItem(`universe:participant:${sessionCode}`);
   return stored ? JSON.parse(stored) : null;
 }, code);
-const canvasBoxBeforeClick = await page.locator("canvas").boundingBox();
+const canvasBoxBeforeClick = await studentPage.locator("canvas").boundingBox();
 const targetPlanet = {
   name: "화성",
   trackTitle: "행성 중 제1곡 화성",
@@ -47,24 +54,35 @@ if (!canvasBoxBeforeClick || !initialJoinInfo?.participant) {
   throw new Error("Could not calculate a planet click position.");
 }
 
-await page.locator("canvas").click({
+await studentPage.locator("canvas").click({
   position: {
     x: targetPlanet.x - initialJoinInfo.participant.x + canvasBoxBeforeClick.width / 2,
     y: targetPlanet.y - initialJoinInfo.participant.y + canvasBoxBeforeClick.height / 2,
   },
 });
-await page.waitForTimeout(700);
-await page.getByLabel("채팅 입력").fill("안녕 지구");
-await page.getByLabel("메시지 보내기").click();
-await page.getByText("안녕 지구").waitFor({ timeout: 5000 });
+await studentPage.waitForTimeout(700);
+await studentPage.getByLabel("채팅 입력").fill("안녕 지구");
+await studentPage.getByLabel("메시지 보내기").click();
+await studentPage.getByText("안녕 지구").waitFor({ timeout: 5000 });
+await teacherPage.getByText("민지").waitFor({ timeout: 5000 });
 
-const canvasBox = await page.locator("canvas").boundingBox();
-const bodyText = await page.locator("body").innerText();
-const storedJoinInfo = await page.evaluate((sessionCode) => {
+await teacherPage.getByRole("button", { name: "채팅 잠금" }).click();
+await studentPage.getByText("교사가 채팅을 잠가두었습니다.").waitFor({ timeout: 5000 });
+
+await teacherPage.getByRole("button", { name: "채팅 열기" }).click();
+await studentPage.getByLabel("채팅 입력").waitFor({ timeout: 5000 });
+await studentPage.getByLabel("채팅 입력").fill("목성도 가보고 싶어요");
+await studentPage.getByLabel("메시지 보내기").click();
+await studentPage.getByText("목성도 가보고 싶어요").waitFor({ timeout: 5000 });
+
+const canvasBox = await studentPage.locator("canvas").boundingBox();
+const bodyText = await studentPage.locator("body").innerText();
+const storedJoinInfo = await studentPage.evaluate((sessionCode) => {
   const stored = localStorage.getItem(`universe:participant:${sessionCode}`);
   return stored ? JSON.parse(stored) : null;
 }, code);
-await page.screenshot({ path: "artifacts/metaverse-smoke.png", fullPage: true });
+await teacherPage.screenshot({ path: "artifacts/teacher-ops-smoke.png", fullPage: true });
+await studentPage.screenshot({ path: "artifacts/metaverse-smoke.png", fullPage: true });
 
 if (!canvasBox || canvasBox.width < 300 || canvasBox.height < 300) {
   throw new Error(`Canvas did not render at expected size: ${JSON.stringify(canvasBox)}`);
@@ -82,12 +100,24 @@ if (!bodyText.includes(targetPlanet.name) || !bodyText.includes(targetPlanet.tra
   throw new Error(`Planet click did not update listening panel to ${targetPlanet.name}.`);
 }
 
-if (!bodyText.includes("안녕 지구")) {
+if (!bodyText.includes("안녕 지구") || !bodyText.includes("목성도 가보고 싶어요")) {
   throw new Error("Chat message did not appear in the room panel.");
 }
 
+await teacherPage.getByRole("button", { name: "퇴장" }).click();
+await studentPage.getByText("교사가 이 학생 입장을 종료했습니다").waitFor({ timeout: 5000 });
+
+const storedJoinInfoAfterKick = await studentPage.evaluate((sessionCode) => {
+  const stored = localStorage.getItem(`universe:participant:${sessionCode}`);
+  return stored ? JSON.parse(stored) : null;
+}, code);
+
+if (storedJoinInfoAfterKick !== null) {
+  throw new Error("Forced participant removal did not clear stored join info.");
+}
+
 const recoveryCode = `R${code.slice(1)}`;
-const recoveryResponse = await page.request.patch(`${baseUrl}/api/sessions`, {
+const recoveryResponse = await teacherPage.request.patch(`${baseUrl}/api/sessions`, {
   data: {
     action: "chat",
     code: recoveryCode,
@@ -100,8 +130,10 @@ const recoveryResponse = await page.request.patch(`${baseUrl}/api/sessions`, {
         title: "복구 테스트 수업",
         teacherName: "김선생님",
         status: "active",
+        chatOpen: true,
         createdAt: new Date().toISOString(),
         expiresAt: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
+        endedAt: null,
       },
       participants: [
         {
@@ -138,7 +170,7 @@ console.log(
       ok: true,
       code,
       canvas: canvasBox,
-      screenshot: "artifacts/metaverse-smoke.png",
+      screenshots: ["artifacts/teacher-ops-smoke.png", "artifacts/metaverse-smoke.png"],
     },
     null,
     2,

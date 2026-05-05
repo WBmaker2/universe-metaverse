@@ -1,10 +1,12 @@
-import type { PlanetId, RoomState } from "@/lib/types";
+import type { PlanetId, RoomState, SessionStatus } from "@/lib/types";
 import {
   addChatMessage,
   createSession,
   getRoomState,
   joinRoom,
+  removeParticipantFromRoom,
   recoverRoomState,
+  updateRoomSession,
   updateParticipant,
 } from "@/server/room-store";
 
@@ -20,8 +22,20 @@ type SessionActionBody = {
   x?: number;
   y?: number;
   activePlanetId?: PlanetId | null;
+  status?: SessionStatus;
+  chatOpen?: boolean;
   recoveryState?: RoomState;
 };
+
+function isLocalDemoMode() {
+  return !(
+    process.env.NEXT_PUBLIC_FIREBASE_API_KEY &&
+    process.env.NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN &&
+    process.env.NEXT_PUBLIC_FIREBASE_DATABASE_URL &&
+    process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID &&
+    process.env.NEXT_PUBLIC_FIREBASE_APP_ID
+  );
+}
 
 function missingSessionResponse() {
   return Response.json({ error: "세션을 찾을 수 없습니다." }, { status: 404 });
@@ -64,7 +78,7 @@ export async function PATCH(request: Request) {
     return Response.json({ error: "세션코드가 필요합니다." }, { status: 400 });
   }
 
-  if (body.recoveryState) {
+  if (body.recoveryState && isLocalDemoMode()) {
     recoverRoomState(body.recoveryState, body.code);
   }
 
@@ -112,6 +126,33 @@ export async function PATCH(request: Request) {
     }
 
     return Response.json({ message: result.message }, { status: 201 });
+  }
+
+  if (body.action === "teacher-update-session") {
+    const session = updateRoomSession(body.code, {
+      status: body.status,
+      chatOpen: body.chatOpen,
+    });
+
+    if (!session) {
+      return missingSessionResponse();
+    }
+
+    return Response.json({ session });
+  }
+
+  if (body.action === "teacher-remove-participant") {
+    if (!body.participantId) {
+      return Response.json({ error: "퇴장시킬 참가자 정보가 필요합니다." }, { status: 400 });
+    }
+
+    const participant = removeParticipantFromRoom(body.code, body.participantId);
+
+    if (!participant) {
+      return Response.json({ error: "참가자 정보를 찾지 못했습니다." }, { status: 404 });
+    }
+
+    return Response.json({ participant });
   }
 
   return Response.json({ error: "지원하지 않는 세션 작업입니다." }, { status: 400 });

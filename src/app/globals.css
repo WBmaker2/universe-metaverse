@@ -395,6 +395,158 @@ input:focus {
   font-size: 1.4rem;
 }
 
+.teacher-ops {
+  display: grid;
+  gap: 18px;
+  margin-top: 24px;
+}
+
+.teacher-ops-heading h2 {
+  margin: 0;
+  font-size: clamp(1.5rem, 3.6vw, 2.3rem);
+  line-height: 1.08;
+}
+
+.teacher-ops-heading p:last-child {
+  margin: 12px 0 0;
+  color: var(--muted);
+  line-height: 1.6;
+}
+
+.teacher-ops-grid {
+  display: grid;
+  grid-template-columns: minmax(300px, 0.82fr) minmax(0, 1fr);
+  gap: 18px;
+}
+
+.teacher-summary-panel,
+.teacher-participants-panel {
+  display: grid;
+  align-content: start;
+  gap: 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--panel);
+  box-shadow: var(--shadow);
+  padding: 18px;
+}
+
+.teacher-status-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.status-pill {
+  display: inline-flex;
+  min-height: 34px;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 0 12px;
+  font-size: 0.84rem;
+  font-weight: 800;
+}
+
+.status-pill.active,
+.status-pill.chat-open {
+  border-color: rgba(109, 231, 216, 0.5);
+  background: rgba(109, 231, 216, 0.12);
+  color: #baf6ec;
+}
+
+.status-pill.ended,
+.status-pill.chat-closed {
+  border-color: rgba(246, 199, 107, 0.46);
+  background: rgba(246, 199, 107, 0.12);
+  color: #f6c76b;
+}
+
+.teacher-summary-list {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+}
+
+.teacher-summary-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  padding-top: 8px;
+}
+
+.teacher-summary-row dt,
+.teacher-summary-row dd {
+  margin: 0;
+  line-height: 1.5;
+}
+
+.teacher-summary-row dt {
+  color: var(--muted);
+}
+
+.teacher-summary-row dd {
+  font-weight: 800;
+}
+
+.teacher-control-buttons {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.danger-action {
+  background: #ff8f84;
+  color: #2a0b07;
+}
+
+.teacher-participant-list {
+  display: grid;
+  gap: 10px;
+}
+
+.teacher-participant-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 12px;
+  align-items: center;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: var(--radius);
+  background: rgba(255, 255, 255, 0.04);
+  padding: 12px;
+}
+
+.teacher-participant-main {
+  display: grid;
+  gap: 4px;
+}
+
+.teacher-participant-main p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.9rem;
+  line-height: 1.45;
+}
+
+.teacher-participant-name-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.teacher-participant-swatch {
+  width: 12px;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.2);
+}
+
+.teacher-kick-button {
+  min-width: 88px;
+}
+
 .session-code {
   display: block;
   color: var(--accent);
@@ -534,6 +686,22 @@ input:focus {
 .room-error,
 .chat-notice {
   color: var(--danger);
+}
+
+.room-session-banner {
+  margin: 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(255, 143, 132, 0.14);
+  color: #ffd0cb;
+  padding: 10px 18px;
+  font-size: 0.92rem;
+  font-weight: 700;
+  line-height: 1.5;
+}
+
+.room-session-banner.subtle {
+  background: rgba(246, 199, 107, 0.12);
+  color: #f6c76b;
 }
 
 .room-fallback {
@@ -706,6 +874,13 @@ input:focus {
   background: rgba(109, 231, 216, 0.14);
 }
 
+.audio-toggle:disabled,
+.chat-form button:disabled {
+  cursor: not-allowed;
+  opacity: 0.56;
+  transform: none;
+}
+
 .chat-panel {
   display: grid;
   height: 100%;
@@ -757,6 +932,10 @@ input:focus {
 
 .chat-form input {
   min-height: 44px;
+}
+
+.chat-form input:disabled {
+  opacity: 0.72;
 }
 
 .chat-form button {
@@ -830,6 +1009,15 @@ input:focus {
     height: auto;
     grid-template-columns: 1fr;
     overflow: visible;
+  }
+
+  .teacher-ops-grid,
+  .teacher-control-buttons {
+    grid-template-columns: 1fr;
+  }
+
+  .teacher-participant-item {
+    grid-template-columns: 1fr;
   }
 }
 

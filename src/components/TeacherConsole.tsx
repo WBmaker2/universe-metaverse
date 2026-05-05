@@ -5,6 +5,7 @@ import {
   hasFirebaseConfig,
   signInTeacherWithGoogle,
 } from "@/lib/firebase/client";
+import { TeacherSessionDashboard } from "@/components/TeacherSessionDashboard";
 import { Clipboard, LogIn, Maximize2, Plus, QrCode, Share2 } from "lucide-react";
 import Link from "next/link";
 import Image from "next/image";
@@ -269,6 +270,15 @@ export function TeacherConsole() {
           )}
         </div>
       </div>
+
+      {session ? (
+        <TeacherSessionDashboard
+          firebaseReady={firebaseReady}
+          onNotice={setNotice}
+          onSessionChange={setSession}
+          session={session}
+        />
+      ) : null}
 
       {notice ? <p className="notice">{notice}</p> : null}
     </section>

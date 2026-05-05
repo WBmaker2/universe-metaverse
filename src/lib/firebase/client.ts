@@ -1,8 +1,16 @@
 "use client";
 
 import { DEFAULT_AVATAR_ID, normalizeAvatarId, type AvatarId } from "@/lib/avatars";
+import { moderateChatMessage } from "@/lib/moderation";
 import { WORLD_SIZE } from "@/lib/planets";
-import type { ChatMessage, ClassroomSession, Participant, PlanetId, RoomState } from "@/lib/types";
+import type {
+  ChatMessage,
+  ClassroomSession,
+  Participant,
+  PlanetId,
+  RoomState,
+  SessionStatus,
+} from "@/lib/types";
 import { getApp, getApps, initializeApp, type FirebaseApp } from "firebase/app";
 import {
   GoogleAuthProvider,
@@ -17,6 +25,7 @@ import {
   getDatabase,
   onValue,
   push,
+  remove,
   ref,
   set,
   update,
@@ -110,8 +119,10 @@ export async function createFirebaseSession(input: { teacherName: string; title:
       teacherName: sanitizeText(input.teacherName, 18) || user.displayName || "선생님",
       teacherUid: user.uid,
       status: "active",
+      chatOpen: true,
       createdAt: now.toISOString(),
       expiresAt: addHours(now, SESSION_HOURS).toISOString(),
+      endedAt: null,
     };
 
     try {
@@ -236,19 +247,90 @@ export async function sendFirebaseChatMessage(input: {
 }) {
   const clients = requireFirebaseClients();
   const code = normalizeCode(input.code);
+  const sessionSnapshot = await get(ref(clients.db, `rooms/${code}/session`));
+
+  if (!sessionSnapshot.exists()) {
+    throw new Error("세션을 찾을 수 없습니다.");
+  }
+
+  const session = sessionFromSnapshot(sessionSnapshot, code);
+  if (session.status !== "active" || Date.parse(session.expiresAt) <= Date.now()) {
+    throw new Error("종료된 세션에서는 채팅을 보낼 수 없습니다.");
+  }
+
+  if (!session.chatOpen) {
+    throw new Error("지금은 교사가 채팅을 잠가두었습니다.");
+  }
+
+  const moderation = moderateChatMessage(input.body);
+  if (!moderation.allowed) {
+    throw new Error(moderation.reason ?? "메시지를 보낼 수 없습니다.");
+  }
+
   const messageRef = push(ref(clients.db, `rooms/${code}/messages`));
   const message: ChatMessage = {
     id: messageRef.key ?? crypto.randomUUID(),
     sessionCode: code,
     participantId: input.participantId,
     displayName: sanitizeText(input.displayName, 16) || "학생",
-    body: input.body.trim().slice(0, 180),
+    body: moderation.sanitized,
     createdAt: new Date().toISOString(),
     moderationStatus: "allowed",
   };
 
   await set(messageRef, message);
   return message;
+}
+
+export async function updateFirebaseSessionControls(
+  codeInput: string,
+  input: { status?: SessionStatus; chatOpen?: boolean },
+) {
+  const clients = requireFirebaseClients();
+  const code = normalizeCode(codeInput);
+  await requireTeacherUser(clients.auth);
+
+  const sessionSnapshot = await get(ref(clients.db, `rooms/${code}/session`));
+  if (!sessionSnapshot.exists()) {
+    throw new Error("세션을 찾을 수 없습니다.");
+  }
+
+  const current = sessionFromSnapshot(sessionSnapshot, code);
+  const nextStatus = input.status ?? current.status;
+  const now = new Date();
+  const updates: Partial<FirebaseSession> = {
+    status: nextStatus,
+    chatOpen:
+      nextStatus === "ended"
+        ? false
+        : typeof input.chatOpen === "boolean"
+          ? input.chatOpen
+          : current.chatOpen,
+    endedAt:
+      nextStatus === "ended"
+        ? current.endedAt ?? now.toISOString()
+        : current.status === "ended"
+          ? null
+          : current.endedAt,
+    expiresAt:
+      current.status === "ended" && nextStatus === "active"
+        ? addHours(now, SESSION_HOURS).toISOString()
+        : current.expiresAt,
+  };
+
+  await update(ref(clients.db, `rooms/${code}/session`), updates);
+
+  return {
+    ...current,
+    ...updates,
+  } satisfies ClassroomSession;
+}
+
+export async function removeFirebaseParticipant(codeInput: string, participantId: string) {
+  const clients = requireFirebaseClients();
+  const code = normalizeCode(codeInput);
+  await requireTeacherUser(clients.auth);
+  await remove(ref(clients.db, `rooms/${code}/participants/${participantId}`));
 }
 
 function requireFirebaseClients() {
@@ -266,6 +348,15 @@ async function ensureFirebaseUser(auth: Auth): Promise<User> {
   }
 
   const credential = await signInAnonymously(auth);
+  return credential.user;
+}
+
+async function requireTeacherUser(auth: Auth) {
+  if (auth.currentUser && !auth.currentUser.isAnonymous) {
+    return auth.currentUser;
+  }
+
+  const credential = await signInWithPopup(auth, new GoogleAuthProvider());
   return credential.user;
 }
 
@@ -348,8 +439,10 @@ function sessionFromSnapshot(snapshot: DataSnapshot, code: string): ClassroomSes
     title: sanitizeText(data.title, 32) || "우주 음악 감상 수업",
     teacherName: sanitizeText(data.teacherName, 18) || "선생님",
     status: data.status === "ended" ? "ended" : "active",
+    chatOpen: data.chatOpen !== false,
     createdAt: safeIso(data.createdAt),
     expiresAt: safeIso(data.expiresAt, addHours(new Date(), SESSION_HOURS).toISOString()),
+    endedAt: typeof data.endedAt === "string" ? safeIso(data.endedAt) : null,
   });
 }
 
@@ -401,8 +494,10 @@ function sessionToClassroomSession(session: FirebaseSession): ClassroomSession {
     title: session.title,
     teacherName: session.teacherName,
     status: session.status,
+    chatOpen: session.chatOpen,
     createdAt: session.createdAt,
     expiresAt: session.expiresAt,
+    endedAt: session.endedAt ?? null,
   };
 }
 

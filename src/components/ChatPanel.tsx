@@ -6,12 +6,20 @@ import { MessageCircle, Send } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 type ChatPanelProps = {
+  disabled?: boolean;
+  disabledMessage?: string;
   messages: ChatMessage[];
   onSend: (body: string) => Promise<ChatMessage>;
   onSent: (message: ChatMessage) => void;
 };
 
-export function ChatPanel({ messages, onSend, onSent }: ChatPanelProps) {
+export function ChatPanel({
+  disabled = false,
+  disabledMessage,
+  messages,
+  onSend,
+  onSent,
+}: ChatPanelProps) {
   const [text, setText] = useState("");
   const [notice, setNotice] = useState("");
   const messageListRef = useRef<HTMLDivElement | null>(null);
@@ -34,6 +42,11 @@ export function ChatPanel({ messages, onSend, onSent }: ChatPanelProps) {
   async function sendMessage(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setNotice("");
+
+    if (disabled) {
+      setNotice(disabledMessage ?? "지금은 채팅을 보낼 수 없습니다.");
+      return;
+    }
 
     const moderation = moderateChatMessage(text);
     if (!moderation.allowed) {
@@ -72,7 +85,7 @@ export function ChatPanel({ messages, onSend, onSent }: ChatPanelProps) {
             </p>
           ))
         ) : (
-          <p className="empty-state">감상한 느낌을 짧게 나눠보세요.</p>
+          <p className="empty-state">{disabled ? disabledMessage ?? "채팅이 잠겨 있습니다." : "감상한 느낌을 짧게 나눠보세요."}</p>
         )}
       </div>
 
@@ -80,15 +93,16 @@ export function ChatPanel({ messages, onSend, onSent }: ChatPanelProps) {
         <input
           aria-label="채팅 입력"
           autoComplete="off"
+          disabled={disabled}
           inputMode="text"
           onFocus={keepInputVisible}
           ref={inputRef}
           value={text}
           onChange={(event) => setText(event.target.value)}
-          placeholder="수업에 어울리는 말로 입력"
+          placeholder={disabled ? "교사가 채팅을 잠가두었습니다" : "수업에 어울리는 말로 입력"}
           maxLength={180}
         />
-        <button type="submit" aria-label="메시지 보내기">
+        <button type="submit" aria-label="메시지 보내기" disabled={disabled}>
           <Send size={18} aria-hidden="true" />
         </button>
       </form>
