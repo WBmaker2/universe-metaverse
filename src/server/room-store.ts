@@ -5,6 +5,7 @@ import type {
   ChatMessage,
   ClassroomSession,
   Participant,
+  ParticipantRole,
   PlanetId,
   RoomState,
   SessionStatus,
@@ -105,6 +106,10 @@ function isPlanetId(value: unknown): value is PlanetId {
   return typeof value === "string" && PLANETS.some((planet) => planet.id === value);
 }
 
+function normalizeParticipantRole(value: unknown): ParticipantRole {
+  return value === "teacher" ? "teacher" : "student";
+}
+
 function mergeRoomMessages(existing: ChatMessage[], incoming: ChatMessage[]) {
   const byId = new Map<string, ChatMessage>();
 
@@ -194,6 +199,7 @@ export function recoverRoomState(snapshot: unknown, expectedCodeInput?: string) 
       id: rawParticipant.id,
       sessionCode: code,
       displayName: sanitizeDisplayName(String(rawParticipant.displayName ?? "학생")),
+      role: normalizeParticipantRole(rawParticipant.role),
       avatarId: normalizeAvatarId(rawParticipant.avatarId),
       color: sanitizeColor(
         rawParticipant.color,
@@ -306,7 +312,13 @@ export function getRoomState(codeInput: string): RoomState | null {
   };
 }
 
-export function joinRoom(codeInput: string, name: string, avatarId: unknown = DEFAULT_AVATAR_ID) {
+export function joinRoom(
+  codeInput: string,
+  name: string,
+  avatarId: unknown = DEFAULT_AVATAR_ID,
+  role: ParticipantRole = "student",
+  participantIdInput?: string,
+) {
   const room = getRoom(codeInput);
 
   if (
@@ -317,18 +329,25 @@ export function joinRoom(codeInput: string, name: string, avatarId: unknown = DE
     return null;
   }
 
-  const participantIndex = room.participants.size;
+  const participantId = participantIdInput?.trim() || crypto.randomUUID();
+  const existingParticipant = room.participants.get(participantId);
+  const activeParticipants = [...room.participants.values()].filter(
+    (participant) => participant.role === role,
+  );
+  const existingIndex = existingParticipant ? activeParticipants.indexOf(existingParticipant) : -1;
+  const participantIndex = existingIndex >= 0 ? existingIndex : activeParticipants.length;
   const position = createStartPosition(participantIndex);
   const participant: Participant = {
-    id: crypto.randomUUID(),
+    id: participantId,
     sessionCode: room.session.code,
     displayName: sanitizeDisplayName(name),
+    role,
     avatarId: normalizeAvatarId(avatarId),
     color: PARTICIPANT_COLORS[participantIndex % PARTICIPANT_COLORS.length],
-    x: position.x,
-    y: position.y,
-    activePlanetId: null,
-    joinedAt: isoNow(),
+    x: existingParticipant?.x ?? position.x,
+    y: existingParticipant?.y ?? position.y,
+    activePlanetId: existingParticipant?.activePlanetId ?? null,
+    joinedAt: existingParticipant?.joinedAt ?? isoNow(),
     lastSeenAt: isoNow(),
   };
 
@@ -410,7 +429,7 @@ export function addChatMessage(codeInput: string, participantId: string, body: s
     };
   }
 
-  if (!room.session.chatOpen) {
+  if (!room.session.chatOpen && participant.role !== "teacher") {
     return {
       ok: false as const,
       reason: "지금은 교사가 채팅을 잠가두었습니다.",

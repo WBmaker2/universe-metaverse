@@ -155,17 +155,61 @@ export async function joinFirebaseRoom(codeInput: string, name: string, avatarId
 
   const participantsSnapshot = await get(ref(clients.db, `rooms/${code}/participants`));
   const participantCount = participantsSnapshot.exists()
-    ? Object.keys(participantsSnapshot.val() as Record<string, unknown>).length
+    ? Object.values(participantsSnapshot.val() as Record<string, unknown>).filter(
+        (participant) => participantFromData(participant)?.role === "student",
+      ).length
     : 0;
   const position = createStartPosition(participantCount);
   const participant: Participant = {
     id: user.uid,
     sessionCode: code,
     displayName: sanitizeText(name, 16) || "학생",
+    role: "student",
     avatarId: normalizeAvatarId(avatarId),
     color: PARTICIPANT_COLORS[participantCount % PARTICIPANT_COLORS.length],
     x: position.x,
     y: position.y,
+    activePlanetId: null,
+    joinedAt: new Date().toISOString(),
+    lastSeenAt: new Date().toISOString(),
+  };
+
+  await set(ref(clients.db, `rooms/${code}/participants/${user.uid}`), participant);
+
+  return {
+    session,
+    participant,
+  };
+}
+
+export async function joinFirebaseTeacherRoom(codeInput: string, input: {
+  displayName: string;
+  avatarId: AvatarId;
+}) {
+  const clients = requireFirebaseClients();
+  const code = normalizeCode(codeInput);
+  const user = await requireTeacherUser(clients.auth);
+  const sessionSnapshot = await get(ref(clients.db, `rooms/${code}/session`));
+
+  if (!sessionSnapshot.exists()) {
+    throw new Error("입장할 수 있는 세션을 찾지 못했습니다.");
+  }
+
+  const sessionData = (sessionSnapshot.val() ?? {}) as Partial<FirebaseSession>;
+  if (sessionData.teacherUid !== user.uid) {
+    throw new Error("이 세션의 교사만 교사 모드로 입장할 수 있습니다.");
+  }
+
+  const session = sessionFromSnapshot(sessionSnapshot, code);
+  const participant: Participant = {
+    id: user.uid,
+    sessionCode: code,
+    displayName: sanitizeText(input.displayName, 16) || session.teacherName || "선생님",
+    role: "teacher",
+    avatarId: normalizeAvatarId(input.avatarId),
+    color: "#f6c76b",
+    x: WORLD_SIZE.width / 2,
+    y: WORLD_SIZE.height / 2,
     activePlanetId: null,
     joinedAt: new Date().toISOString(),
     lastSeenAt: new Date().toISOString(),
@@ -254,11 +298,16 @@ export async function sendFirebaseChatMessage(input: {
   }
 
   const session = sessionFromSnapshot(sessionSnapshot, code);
+  const teacherUid =
+    typeof sessionSnapshot.child("teacherUid").val() === "string"
+      ? (sessionSnapshot.child("teacherUid").val() as string)
+      : "";
+  const isTeacherSender = clients.auth.currentUser?.uid === teacherUid;
   if (session.status !== "active" || Date.parse(session.expiresAt) <= Date.now()) {
     throw new Error("종료된 세션에서는 채팅을 보낼 수 없습니다.");
   }
 
-  if (!session.chatOpen) {
+  if (!session.chatOpen && !isTeacherSender) {
     throw new Error("지금은 교사가 채팅을 잠가두었습니다.");
   }
 
@@ -455,6 +504,7 @@ function participantFromData(data: unknown): Participant | null {
     id: data.id,
     sessionCode: normalizeCode(data.sessionCode),
     displayName: sanitizeText(data.displayName, 16) || "학생",
+    role: data.role === "teacher" ? "teacher" : "student",
     avatarId: normalizeAvatarId(data.avatarId ?? DEFAULT_AVATAR_ID),
     color: sanitizeColor(data.color),
     x: clamp(typeof data.x === "number" ? data.x : WORLD_SIZE.width / 2, 0, WORLD_SIZE.width),

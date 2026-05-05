@@ -28,6 +28,11 @@ await teacherPage.waitForSelector(".teacher-ops");
 
 const code = (await teacherPage.locator(".session-code").innerText()).trim();
 
+await teacherPage.getByRole("button", { name: /교사 모드 입장/ }).click();
+await teacherPage.waitForURL(new RegExp(`/room/${code}`));
+await teacherPage.waitForSelector("canvas", { timeout: 8000 });
+await teacherPage.getByText("교사 제어").waitFor({ timeout: 5000 });
+
 await studentPage.goto(`${baseUrl}/join?code=${code}`, { waitUntil: "networkidle" });
 await studentPage.getByLabel("이름").fill("민지");
 await studentPage.getByRole("button", { name: "은빛 로봇" }).click();
@@ -66,10 +71,10 @@ await studentPage.getByLabel("메시지 보내기").click();
 await studentPage.getByText("안녕 지구").waitFor({ timeout: 5000 });
 await teacherPage.getByText("민지").waitFor({ timeout: 5000 });
 
-await teacherPage.getByRole("button", { name: "채팅 잠금" }).click();
+await teacherPage.getByRole("button", { name: "학생 채팅 잠금" }).click();
 await studentPage.getByText("교사가 채팅을 잠가두었습니다.").waitFor({ timeout: 5000 });
 
-await teacherPage.getByRole("button", { name: "채팅 열기" }).click();
+await teacherPage.getByRole("button", { name: "학생 채팅 열기" }).click();
 await studentPage.getByLabel("채팅 입력").waitFor({ timeout: 5000 });
 await studentPage.getByLabel("채팅 입력").fill("목성도 가보고 싶어요");
 await studentPage.getByLabel("메시지 보내기").click();
@@ -77,6 +82,7 @@ await studentPage.getByText("목성도 가보고 싶어요").waitFor({ timeout: 
 
 const canvasBox = await studentPage.locator("canvas").boundingBox();
 const bodyText = await studentPage.locator("body").innerText();
+const teacherRoomText = await teacherPage.locator("body").innerText();
 const storedJoinInfo = await studentPage.evaluate((sessionCode) => {
   const stored = localStorage.getItem(`universe:participant:${sessionCode}`);
   return stored ? JSON.parse(stored) : null;
@@ -90,6 +96,10 @@ if (!canvasBox || canvasBox.width < 300 || canvasBox.height < 300) {
 
 if (!bodyText.includes("감상 상태") || !bodyText.includes("채팅")) {
   throw new Error("Room UI did not render expected panels.");
+}
+
+if (!teacherRoomText.includes("교사 제어")) {
+  throw new Error("Teacher room controls did not render.");
 }
 
 if (storedJoinInfo?.participant?.avatarId !== "robot") {
@@ -140,6 +150,7 @@ const recoveryResponse = await teacherPage.request.patch(`${baseUrl}/api/session
           id: "participant-recovery",
           sessionCode: recoveryCode,
           displayName: "복구학생",
+          role: "student",
           avatarId: "robot",
           color: "#7dd3fc",
           x: 1800,

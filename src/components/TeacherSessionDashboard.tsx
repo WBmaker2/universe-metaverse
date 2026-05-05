@@ -8,7 +8,7 @@ import {
 import { PLANET_BY_ID } from "@/lib/planets";
 import type { ClassroomSession, Participant, RoomState, SessionStatus } from "@/lib/types";
 import { Clock3, Lock, LockOpen, Power, RotateCcw, UserX, UsersRound } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 type TeacherSessionDashboardProps = {
   firebaseReady: boolean;
@@ -88,31 +88,30 @@ export function TeacherSessionDashboard({
   }, [fetchLocalRoomState, firebaseReady, onSessionChange, session.code]);
 
   const liveSession = roomState?.session ?? session;
-  const participants = roomState?.participants ?? [];
-  const participantCount = participants.length;
+  const studentParticipants = (roomState?.participants ?? []).filter(
+    (participant) => participant.role !== "teacher",
+  );
+  const participantCount = studentParticipants.length;
   const sessionEnded = liveSession.status === "ended";
 
-  const summaryItems = useMemo(
-    () => [
-      {
-        label: "세션 상태",
-        value: liveSession.status === "active" ? "진행 중" : "종료됨",
-      },
-      {
-        label: "학생 채팅",
-        value: liveSession.chatOpen && !sessionEnded ? "열림" : "잠김",
-      },
-      {
-        label: "접속 학생",
-        value: `${participantCount}명`,
-      },
-      {
-        label: "만료 예정",
-        value: formatTime(liveSession.expiresAt),
-      },
-    ],
-    [liveSession.chatOpen, liveSession.expiresAt, liveSession.status, participantCount, sessionEnded],
-  );
+  const summaryItems = [
+    {
+      label: "세션 상태",
+      value: liveSession.status === "active" ? "진행 중" : "종료됨",
+    },
+    {
+      label: "학생 채팅",
+      value: liveSession.chatOpen && !sessionEnded ? "열림" : "잠김",
+    },
+    {
+      label: "접속 학생",
+      value: `${participantCount}명`,
+    },
+    {
+      label: "만료 예정",
+      value: formatTime(liveSession.expiresAt),
+    },
+  ];
 
   async function handleSessionUpdate(
     next: { status?: SessionStatus; chatOpen?: boolean },
@@ -278,9 +277,9 @@ export function TeacherSessionDashboard({
             <h2>실시간 학생 목록</h2>
           </div>
 
-          {participants.length > 0 ? (
+          {studentParticipants.length > 0 ? (
             <div className="teacher-participant-list">
-              {participants.map((participant) => (
+              {studentParticipants.map((participant) => (
                 <article className="teacher-participant-item" key={participant.id}>
                   <div className="teacher-participant-main">
                     <div className="teacher-participant-name-row">

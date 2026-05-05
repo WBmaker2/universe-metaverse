@@ -26,6 +26,7 @@ export type PlanetTrack = {
 };
 
 export type SessionStatus = "active" | "ended";
+export type ParticipantRole = "student" | "teacher";
 
 export type ClassroomSession = {
   id: string;
@@ -43,6 +44,7 @@ export type Participant = {
   id: string;
   sessionCode: string;
   displayName: string;
+  role: ParticipantRole;
   avatarId: AvatarId;
   color: string;
   x: number;

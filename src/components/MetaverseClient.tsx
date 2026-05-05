@@ -1,15 +1,26 @@
 "use client";
 
 import { ChatPanel } from "@/components/ChatPanel";
+import { TeacherRoomPanel } from "@/components/TeacherRoomPanel";
 import { UniverseCanvas } from "@/components/UniverseCanvas";
 import {
   hasFirebaseConfig,
+  removeFirebaseParticipant,
   sendFirebaseChatMessage,
   subscribeFirebaseRoom,
+  updateFirebaseSessionControls,
   updateFirebaseParticipant,
 } from "@/lib/firebase/client";
 import { PLANET_BY_ID } from "@/lib/planets";
-import type { ChatMessage, JoinResponse, Participant, PlanetTrack, RoomState } from "@/lib/types";
+import type {
+  ChatMessage,
+  ClassroomSession,
+  JoinResponse,
+  Participant,
+  PlanetTrack,
+  RoomState,
+  SessionStatus,
+} from "@/lib/types";
 import { usePlanetAudio } from "@/hooks/usePlanetAudio";
 import { Headphones, LogOut, Music2, Volume2, Wifi } from "lucide-react";
 import Link from "next/link";
@@ -36,7 +47,14 @@ function readStoredJoinInfo(code: string) {
   }
 
   try {
-    return JSON.parse(stored) as JoinResponse;
+    const parsed = JSON.parse(stored) as JoinResponse;
+    return {
+      ...parsed,
+      participant: {
+        ...parsed.participant,
+        role: parsed.participant.role === "teacher" ? "teacher" : "student",
+      },
+    } satisfies JoinResponse;
   } catch {
     localStorage.removeItem(`universe:participant:${code}`);
     return null;
@@ -51,6 +69,7 @@ export function MetaverseClient({ code }: MetaverseClientProps) {
   const [focusedPlanet, setFocusedPlanet] = useState<PlanetTrack | null>(null);
   const [audioEnabled, setAudioEnabled] = useState(false);
   const [error, setError] = useState("");
+  const [teacherBusyKey, setTeacherBusyKey] = useState("");
   const lastMoveSentRef = useRef(0);
   const isMountedRef = useRef(false);
   const currentSession = roomState?.session ?? joinInfo?.session ?? null;
@@ -80,11 +99,15 @@ export function MetaverseClient({ code }: MetaverseClientProps) {
   }, [joinInfo, roomState]);
 
   const participantCount = roomState?.participants.length ?? (self ? 1 : 0);
+  const studentCount = (roomState?.participants ?? []).filter(
+    (participant) => participant.role !== "teacher",
+  ).length;
   const chatOpen = currentSession?.chatOpen ?? true;
+  const isTeacherMode = (self ?? joinInfo?.participant)?.role === "teacher";
   const chatDisabledMessage = !sessionActive
     ? "수업 세션이 종료되어 채팅이 잠시 멈췄습니다."
     : "교사가 채팅을 잠가두었습니다.";
-  const visibleMessages = chatOpen ? roomState?.messages ?? [] : [];
+  const visibleMessages = chatOpen || isTeacherMode ? roomState?.messages ?? [] : [];
 
   const fetchState = useCallback(async () => {
     const response = await fetch(`/api/sessions?code=${encodeURIComponent(code)}`, {
@@ -258,7 +281,7 @@ export function MetaverseClient({ code }: MetaverseClientProps) {
         throw new Error("종료된 세션에서는 채팅을 보낼 수 없습니다.");
       }
 
-      if (!chatOpen) {
+      if (!chatOpen && !isTeacherMode) {
         throw new Error("지금은 교사가 채팅을 잠가두었습니다.");
       }
 
@@ -293,7 +316,73 @@ export function MetaverseClient({ code }: MetaverseClientProps) {
 
       return data.message;
     },
-    [chatOpen, code, firebaseReady, joinInfo, roomState, self, sessionActive],
+    [chatOpen, code, firebaseReady, isTeacherMode, joinInfo, roomState, self, sessionActive],
+  );
+
+  const handleTeacherSessionUpdate = useCallback(
+    async (
+      next: { status?: SessionStatus; chatOpen?: boolean },
+      busyKey: string,
+    ) => {
+      if (!currentSession) {
+        return;
+      }
+
+      setTeacherBusyKey(busyKey);
+      setError("");
+
+      try {
+        const nextSession = firebaseReady
+          ? await updateFirebaseSessionControls(code, next)
+          : await updateLocalRoomSession(code, next);
+
+        setRoomState((current) =>
+          current
+            ? {
+                ...current,
+                session: nextSession,
+              }
+            : current,
+        );
+
+        if (!firebaseReady) {
+          await fetchState();
+        }
+      } catch (caught) {
+        setError(caught instanceof Error ? caught.message : "세션 제어 중 문제가 생겼습니다.");
+      } finally {
+        setTeacherBusyKey("");
+      }
+    },
+    [code, currentSession, fetchState, firebaseReady],
+  );
+
+  const handleTeacherKickParticipant = useCallback(
+    async (participant: Participant) => {
+      const confirmed = window.confirm(
+        `${participant.displayName} 학생을 수업 세션에서 퇴장시키시겠습니까?`,
+      );
+      if (!confirmed) {
+        return;
+      }
+
+      setTeacherBusyKey(`kick-${participant.id}`);
+      setError("");
+
+      try {
+        if (firebaseReady) {
+          await removeFirebaseParticipant(code, participant.id);
+        } else {
+          await removeLocalRoomParticipant(code, participant.id);
+          await fetchState();
+        }
+      } catch (caught) {
+        setError(caught instanceof Error ? caught.message : "학생을 퇴장시키지 못했습니다.");
+      } finally {
+        setTeacherBusyKey("");
+      }
+    },
+    [code, fetchState, firebaseReady],
   );
 
   useEffect(() => {
@@ -343,12 +432,20 @@ export function MetaverseClient({ code }: MetaverseClientProps) {
       <main className="room-fallback">
         <div className="section-heading">
           <p className="eyebrow">입장 종료</p>
-          <h1>교사가 이 학생 입장을 종료했습니다</h1>
-          <p>다시 참여하려면 세션코드를 확인한 뒤 새로 입장해주세요.</p>
+          <h1>
+            {joinInfo.participant.role === "teacher"
+              ? "교사 모드 연결이 종료되었습니다"
+              : "교사가 이 학생 입장을 종료했습니다"}
+          </h1>
+          <p>
+            {joinInfo.participant.role === "teacher"
+              ? "교사 페이지에서 다시 세션을 열고 교사 모드로 재입장해주세요."
+              : "다시 참여하려면 세션코드를 확인한 뒤 새로 입장해주세요."}
+          </p>
         </div>
-        <Link className="primary-action" href={`/join?code=${code}`}>
+        <Link className="primary-action" href={joinInfo.participant.role === "teacher" ? "/teacher" : `/join?code=${code}`}>
           <LogOut size={20} aria-hidden="true" />
-          다시 입장하기
+          {joinInfo.participant.role === "teacher" ? "교사 페이지로 이동" : "다시 입장하기"}
         </Link>
       </main>
     );
@@ -368,7 +465,7 @@ export function MetaverseClient({ code }: MetaverseClientProps) {
             <Wifi size={16} aria-hidden="true" />
             {code}
           </span>
-          <span>{participantCount}명 접속</span>
+          <span>{isTeacherMode ? `학생 ${studentCount}명` : `${participantCount}명 접속`}</span>
         </div>
       </header>
 
@@ -382,7 +479,10 @@ export function MetaverseClient({ code }: MetaverseClientProps) {
         </div>
       ) : null}
 
-      <section className="metaverse-stage" aria-label="우주 메타버스">
+      <section
+        className={isTeacherMode ? "metaverse-stage teacher-mode" : "metaverse-stage"}
+        aria-label="우주 메타버스"
+      >
         <UniverseCanvas
           interactive={sessionActive}
           self={activeSelf}
@@ -445,8 +545,41 @@ export function MetaverseClient({ code }: MetaverseClientProps) {
           </p>
         </div>
 
+        {isTeacherMode && currentSession && roomState ? (
+          <TeacherRoomPanel
+            busyKey={teacherBusyKey}
+            participants={roomState.participants}
+            session={currentSession}
+            onEndSession={() => {
+              const confirmed = window.confirm(
+                "세션을 종료하면 학생 이동과 채팅이 즉시 멈춥니다. 계속하시겠습니까?",
+              );
+              if (!confirmed) {
+                return;
+              }
+
+              void handleTeacherSessionUpdate({ status: "ended" }, "session-toggle");
+            }}
+            onKickParticipant={(participant) => {
+              void handleTeacherKickParticipant(participant);
+            }}
+            onReopenSession={() => {
+              void handleTeacherSessionUpdate(
+                { status: "active", chatOpen: true },
+                "session-toggle",
+              );
+            }}
+            onToggleChat={() => {
+              void handleTeacherSessionUpdate(
+                { chatOpen: !currentSession.chatOpen },
+                "chat-toggle",
+              );
+            }}
+          />
+        ) : null}
+
         <ChatPanel
-          disabled={!sessionActive || !chatOpen}
+          disabled={!sessionActive || (!chatOpen && !isTeacherMode)}
           disabledMessage={chatDisabledMessage}
           messages={visibleMessages}
           onSend={handleSendChat}
@@ -457,4 +590,48 @@ export function MetaverseClient({ code }: MetaverseClientProps) {
       {error ? <p className="room-error">{error}</p> : null}
     </main>
   );
+}
+
+async function updateLocalRoomSession(
+  code: string,
+  input: { status?: SessionStatus; chatOpen?: boolean },
+) {
+  const response = await fetch("/api/sessions", {
+    method: "PATCH",
+    headers: {
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      action: "teacher-update-session",
+      code,
+      status: input.status,
+      chatOpen: input.chatOpen,
+    }),
+  });
+
+  const data = (await response.json()) as { error?: string; session?: ClassroomSession };
+  if (!response.ok || !data.session) {
+    throw new Error(data.error ?? "세션을 제어하지 못했습니다.");
+  }
+
+  return data.session;
+}
+
+async function removeLocalRoomParticipant(code: string, participantId: string) {
+  const response = await fetch("/api/sessions", {
+    method: "PATCH",
+    headers: {
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      action: "teacher-remove-participant",
+      code,
+      participantId,
+    }),
+  });
+
+  const data = (await response.json()) as { error?: string };
+  if (!response.ok) {
+    throw new Error(data.error ?? "학생을 퇴장시키지 못했습니다.");
+  }
 }

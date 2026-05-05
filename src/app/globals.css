@@ -431,6 +431,13 @@ input:focus {
   padding: 18px;
 }
 
+.status-pill.neutral {
+  border-color: rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--text);
+  gap: 6px;
+}
+
 .teacher-status-pills {
   display: flex;
   flex-wrap: wrap;
@@ -633,6 +640,56 @@ input:focus {
   max-width: 560px;
 }
 
+.teacher-avatar-fieldset {
+  display: grid;
+  gap: 10px;
+  margin-top: 2px;
+}
+
+.teacher-avatar-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.teacher-avatar-option {
+  display: grid;
+  min-height: 92px;
+  place-items: center;
+  gap: 6px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--text);
+  padding: 8px 6px;
+  transition:
+    transform 160ms ease,
+    border-color 160ms ease,
+    background 160ms ease;
+}
+
+.teacher-avatar-option img {
+  width: auto;
+  height: 44px;
+  object-fit: contain;
+  filter: drop-shadow(0 6px 8px rgba(0, 0, 0, 0.24));
+}
+
+.teacher-avatar-option span {
+  color: var(--muted);
+  font-size: 0.72rem;
+  font-weight: 800;
+  line-height: 1.25;
+  text-align: center;
+}
+
+.teacher-avatar-option:hover,
+.teacher-avatar-option.selected {
+  border-color: var(--avatar-accent);
+  background: color-mix(in srgb, var(--avatar-accent), transparent 88%);
+  transform: translateY(-1px);
+}
+
 .avatar-grid {
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));
@@ -762,6 +819,10 @@ input:focus {
   padding: 14px;
 }
 
+.metaverse-stage.teacher-mode {
+  grid-template-rows: minmax(0, auto) minmax(0, auto) minmax(0, 1fr);
+}
+
 .universe-canvas {
   position: relative;
   grid-row: 1 / span 2;
@@ -839,6 +900,65 @@ input:focus {
   max-height: min(280px, calc(100svh - 104px));
   overflow: auto;
   padding: 16px 18px;
+}
+
+.teacher-room-panel {
+  display: grid;
+  align-content: start;
+  gap: 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--panel);
+  box-shadow: var(--shadow);
+  padding: 16px 18px;
+}
+
+.teacher-control-buttons.single-column {
+  grid-template-columns: 1fr;
+}
+
+.teacher-room-students {
+  display: grid;
+  gap: 10px;
+}
+
+.teacher-room-students-heading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.teacher-room-students-heading h3 {
+  margin: 0;
+  font-size: 0.96rem;
+}
+
+.teacher-room-student-list {
+  display: grid;
+  gap: 9px;
+}
+
+.teacher-room-student-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 10px;
+  align-items: center;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: var(--radius);
+  background: rgba(255, 255, 255, 0.04);
+  padding: 10px;
+}
+
+.teacher-room-student-main {
+  display: grid;
+  gap: 4px;
+}
+
+.teacher-room-student-main p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.88rem;
+  line-height: 1.45;
 }
 
 .listening-panel strong {
@@ -988,6 +1108,10 @@ input:focus {
     overflow: visible;
   }
 
+  .metaverse-stage.teacher-mode {
+    grid-template-rows: auto;
+  }
+
   .universe-canvas {
     grid-row: auto;
     min-height: min(62dvh, 520px);
@@ -1068,6 +1192,10 @@ input:focus {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
+  .teacher-avatar-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
   .qr-card {
     width: 100%;
   }
@@ -1101,6 +1229,10 @@ input:focus {
     height: min(390px, 52dvh);
     min-height: 300px;
     padding: 14px;
+  }
+
+  .teacher-room-student-item {
+    grid-template-columns: 1fr;
   }
 
   .chat-form {

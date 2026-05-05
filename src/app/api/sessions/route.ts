@@ -1,4 +1,4 @@
-import type { PlanetId, RoomState, SessionStatus } from "@/lib/types";
+import type { ParticipantRole, PlanetId, RoomState, SessionStatus } from "@/lib/types";
 import {
   addChatMessage,
   createSession,
@@ -17,6 +17,7 @@ type SessionActionBody = {
   code?: string;
   name?: string;
   avatarId?: string;
+  role?: ParticipantRole;
   participantId?: string;
   body?: string;
   x?: number;
@@ -87,7 +88,7 @@ export async function PATCH(request: Request) {
       return Response.json({ error: "이름을 입력해주세요." }, { status: 400 });
     }
 
-    const joined = joinRoom(body.code, body.name, body.avatarId);
+    const joined = joinRoom(body.code, body.name, body.avatarId, body.role ?? "student", body.participantId);
 
     if (!joined) {
       return Response.json({ error: "입장할 수 있는 세션을 찾지 못했습니다." }, { status: 404 });
@@ -108,6 +109,11 @@ export async function PATCH(request: Request) {
     });
 
     if (!participant) {
+      const state = getRoomState(body.code);
+      if (state) {
+        return Response.json({ participant: null, removed: true });
+      }
+
       return Response.json({ error: "참가자 정보를 갱신할 수 없습니다." }, { status: 404 });
     }
 

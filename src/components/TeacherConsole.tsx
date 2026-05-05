@@ -1,24 +1,30 @@
 "use client";
 
+import { AVATARS, DEFAULT_AVATAR_ID, type AvatarId } from "@/lib/avatars";
 import {
   createFirebaseSession,
   hasFirebaseConfig,
+  joinFirebaseTeacherRoom,
   signInTeacherWithGoogle,
 } from "@/lib/firebase/client";
 import { TeacherSessionDashboard } from "@/components/TeacherSessionDashboard";
-import { Clipboard, LogIn, Maximize2, Plus, QrCode, Share2 } from "lucide-react";
+import { Clipboard, LogIn, Maximize2, Orbit, Plus, QrCode, Share2 } from "lucide-react";
 import Link from "next/link";
 import Image from "next/image";
+import { useRouter } from "next/navigation";
 import QRCode from "qrcode";
 import { useEffect, useMemo, useState } from "react";
-import type { ClassroomSession } from "@/lib/types";
+import type { ClassroomSession, JoinResponse } from "@/lib/types";
 
 export function TeacherConsole() {
+  const router = useRouter();
   const [teacherName, setTeacherName] = useState("선생님");
   const [title, setTitle] = useState("우주 음악 감상 수업");
+  const [teacherAvatarId, setTeacherAvatarId] = useState<AvatarId>(DEFAULT_AVATAR_ID);
   const [session, setSession] = useState<ClassroomSession | null>(null);
   const [notice, setNotice] = useState("");
   const [isCreating, setIsCreating] = useState(false);
+  const [isEnteringTeacherMode, setIsEnteringTeacherMode] = useState(false);
   const [qrDataUrl, setQrDataUrl] = useState("");
   const firebaseReady = hasFirebaseConfig();
 
@@ -97,6 +103,31 @@ export function TeacherConsole() {
     const text = `세션코드: ${session.code}\n입장 링크: ${joinUrl}`;
     await navigator.clipboard?.writeText(text);
     setNotice("세션코드와 입장 링크를 복사했습니다.");
+  }
+
+  async function handleEnterTeacherMode() {
+    if (!session) {
+      return;
+    }
+
+    setIsEnteringTeacherMode(true);
+    setNotice("");
+
+    try {
+      const joinInfo = firebaseReady
+        ? await joinFirebaseTeacherRoom(session.code, {
+            displayName: session.teacherName,
+            avatarId: teacherAvatarId,
+          })
+        : await createLocalTeacherJoin(session, teacherAvatarId);
+
+      localStorage.setItem(`universe:participant:${session.code}`, JSON.stringify(joinInfo));
+      router.push(`/room/${session.code}`);
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "교사 모드 입장 중 문제가 생겼습니다.");
+    } finally {
+      setIsEnteringTeacherMode(false);
+    }
   }
 
   function openLargeQrCode() {
@@ -255,11 +286,42 @@ export function TeacherConsole() {
                   <Share2 size={19} aria-hidden="true" />
                   입장 화면
                 </Link>
+                <button
+                  className="secondary-action"
+                  type="button"
+                  onClick={() => void handleEnterTeacherMode()}
+                  disabled={isEnteringTeacherMode}
+                >
+                  <Orbit size={19} aria-hidden="true" />
+                  {isEnteringTeacherMode ? "교사 모드 입장 중" : "교사 모드 입장"}
+                </button>
                 <button className="secondary-action" type="button" onClick={openLargeQrCode}>
                   <Maximize2 size={19} aria-hidden="true" />
                   QR 크게 보기
                 </button>
               </div>
+              <fieldset className="teacher-avatar-fieldset">
+                <legend>교사 모드 아바타</legend>
+                <div className="teacher-avatar-grid">
+                  {AVATARS.map((avatar) => (
+                    <button
+                      aria-pressed={teacherAvatarId === avatar.id}
+                      className={
+                        teacherAvatarId === avatar.id
+                          ? "teacher-avatar-option selected"
+                          : "teacher-avatar-option"
+                      }
+                      key={avatar.id}
+                      onClick={() => setTeacherAvatarId(avatar.id)}
+                      style={{ "--avatar-accent": avatar.accent } as React.CSSProperties}
+                      type="button"
+                    >
+                      <Image alt="" height={48} src={avatar.idlePath} unoptimized width={36} />
+                      <span>{avatar.label}</span>
+                    </button>
+                  ))}
+                </div>
+              </fieldset>
             </>
           ) : (
             <>
@@ -319,4 +381,28 @@ async function createLocalSession(input: { teacherName: string; title: string })
 
   const data = (await response.json()) as { session: ClassroomSession };
   return data.session;
+}
+
+async function createLocalTeacherJoin(session: ClassroomSession, avatarId: AvatarId) {
+  const response = await fetch("/api/sessions", {
+    method: "PATCH",
+    headers: {
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      action: "join",
+      code: session.code,
+      name: session.teacherName,
+      role: "teacher",
+      avatarId,
+      participantId: `teacher-${session.id}`,
+    }),
+  });
+
+  const data = (await response.json()) as JoinResponse | { error: string };
+  if (!response.ok || "error" in data) {
+    throw new Error("error" in data ? data.error : "교사 모드 입장에 실패했습니다.");
+  }
+
+  return data;
 }
