@@ -38,6 +38,8 @@ npm run dev
 
 현재 MVP는 Firebase 프로젝트 없이도 체험할 수 있도록 Next.js Route Handler와 서버 메모리 저장소를 사용합니다. 개발 서버를 재시작하면 생성된 세션과 채팅 기록은 초기화됩니다.
 
+이 저장소의 API(`/api/sessions`)에는 교사 확인이 없으므로 `npm run dev`이고 Firebase 설정이 없을 때만 열립니다. 운영 빌드(`npm run build`, `npm start`)와 Firebase를 설정한 서버에서는 404로 거절하므로, 운영 배포에는 아래 Firebase 연결이 꼭 필요합니다. `npm test`로 이 동작을 확인할 수 있습니다.
+
 ## Firebase 연결
 
 `.env.example`을 참고해 `.env.local`을 만들고 값을 채워주세요.

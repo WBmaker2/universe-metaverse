@@ -1,4 +1,5 @@
 import type { ParticipantRole, PlanetId, RoomState, SessionStatus } from "@/lib/types";
+import { rejectOutsideLocalDemo } from "@/server/local-demo";
 import {
   addChatMessage,
   createSession,
@@ -28,21 +29,16 @@ type SessionActionBody = {
   recoveryState?: RoomState;
 };
 
-function isLocalDemoMode() {
-  return !(
-    process.env.NEXT_PUBLIC_FIREBASE_API_KEY &&
-    process.env.NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN &&
-    process.env.NEXT_PUBLIC_FIREBASE_DATABASE_URL &&
-    process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID &&
-    process.env.NEXT_PUBLIC_FIREBASE_APP_ID
-  );
-}
-
 function missingSessionResponse() {
   return Response.json({ error: "세션을 찾을 수 없습니다." }, { status: 404 });
 }
 
 export async function GET(request: Request) {
+  const rejected = rejectOutsideLocalDemo();
+  if (rejected) {
+    return rejected;
+  }
+
   const code = new URL(request.url).searchParams.get("code");
 
   if (!code) {
@@ -59,6 +55,11 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
+  const rejected = rejectOutsideLocalDemo();
+  if (rejected) {
+    return rejected;
+  }
+
   const body = (await request.json().catch(() => ({}))) as {
     teacherName?: string;
     title?: string;
@@ -73,13 +74,18 @@ export async function POST(request: Request) {
 }
 
 export async function PATCH(request: Request) {
+  const rejected = rejectOutsideLocalDemo();
+  if (rejected) {
+    return rejected;
+  }
+
   const body = (await request.json().catch(() => ({}))) as SessionActionBody;
 
   if (!body.code) {
     return Response.json({ error: "세션코드가 필요합니다." }, { status: 400 });
   }
 
-  if (body.recoveryState && isLocalDemoMode()) {
+  if (body.recoveryState) {
     recoverRoomState(body.recoveryState, body.code);
   }
 
