@@ -53,7 +53,7 @@ NEXT_PUBLIC_FIREBASE_APP_ID=
 ```
 
 Firebase Console에서 Authentication의 Google 로그인과 익명 로그인을 켜고,
-Realtime Database를 만든 뒤 [firebase/database.rules.json](/Users/kimhongnyeon/Dev/codex/universe-metaverse/firebase/database.rules.json)
+Realtime Database를 만든 뒤 [firebase/database.rules.json](firebase/database.rules.json)
 규칙을 적용해주세요.
 
 ## 음원
